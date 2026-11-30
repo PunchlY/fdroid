@@ -5,9 +5,10 @@ export function createHeaders(
   headers?: Partial<Record<string, string>>,
 ) {
   return {
+    "user-agent": "curl/8.0.0",
     ...headers,
     ...(isGitHubApiRequest.test(url) && {
-      authorization: `Bearer ${Bun.env.GITHUB_TOKEN}`,
+      authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
     }),
   } as Record<string, string>;
 }

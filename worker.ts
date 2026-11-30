@@ -8,14 +8,19 @@ export default new Elysia({
 })
   .use((app) => {
     for (const { name, url, headers } of packages) {
-      app.get(`/repo/${name}`, async ({ set }) => {
+      app.get(`/repo/${name}`, async () => {
         const res = await fetch(url, {
           headers: createHeaders(url, headers),
           redirect: "follow",
+          encodeResponseBody: "manual",
         });
-        set.headers["content-type"] = "application/vnd.android.package-archive";
-        set.headers["cache-control"] = "public, max-age=14400";
-        return res.body;
+        return new Response(res.body, {
+          headers: {
+            "content-type": "application/vnd.android.package-archive",
+            "content-length": res.headers.get("content-length")!,
+            "cache-control": "public, max-age=86400",
+          },
+        });
       });
     }
     return app;
