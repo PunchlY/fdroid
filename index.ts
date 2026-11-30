@@ -134,7 +134,7 @@ function callFilter(
 }
 
 async function* parseConfigs() {
-  for await (const path of new Bun.Glob("*.{json,toml,yaml,js,ts}").scan({
+  for await (const path of new Bun.Glob("**/*.{json,toml,yaml,js,ts}").scan({
     cwd: values.config,
     absolute: true,
   })) {

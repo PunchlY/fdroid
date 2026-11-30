@@ -1,0 +1,5 @@
+type: github
+owner: mytv-android
+repo: mytv-android
+filter: /all-.*-original\.apk$/
+preRelease: true
