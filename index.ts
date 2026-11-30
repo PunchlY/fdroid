@@ -224,22 +224,27 @@ async function* parseConfigs() {
 
 const configs = await Array.fromAsync(parseConfigs());
 
+const downloadList = [];
+
+for (const config of configs) {
+  const { url, headers, fileName } = config;
+  const file = await downloadFile({
+    url,
+    headers: createHeaders(url, headers),
+    fileName,
+    directory: ".cache",
+    skipExisting: true,
+  });
+  config.fileName = file.file.localFileName;
+  downloadList.push(file);
+}
+
 await (
   await downloadSequence(
     {
       cliProgress: true,
     },
-    ...(await Array.fromAsync(
-      configs.map(({ url, headers, fileName }) =>
-        downloadFile({
-          url,
-          headers: createHeaders(url, headers),
-          fileName,
-          directory: ".cache",
-          skipExisting: true,
-        }),
-      ),
-    )),
+    ...downloadList,
   )
 ).download();
 
