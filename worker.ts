@@ -14,11 +14,12 @@ export default new Elysia({
           redirect: "follow",
           encodeResponseBody: "manual",
         });
-        if (res.ok) {
-          set.headers["content-type"] =
-            "application/vnd.android.package-archive";
-          set.headers["cache-control"] = "public, max-age=86400";
-        }
+        set.headers["cache-control"] =
+          res.status >= 500
+            ? "public, max-age=60"
+            : res.status >= 400
+              ? "no-store"
+              : "public, max-age=86400";
         return res;
       });
     }
