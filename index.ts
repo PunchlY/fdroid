@@ -65,12 +65,15 @@ namespace Pattern {
 const values = Schema.Parse(
   Type.Object({
     config: Type.String(),
+    clean: Type.Boolean({ default: true }),
   }),
   parseArgs({
     args: process.argv.slice(2),
     options: {
       config: { type: "string" },
+      clean: { type: "boolean" },
     },
+    allowNegative: true,
   }).values,
 );
 
@@ -296,6 +299,8 @@ await redirects.end();
 await Bun.$`fdroid update --use-date-from-apk --delete-unknown --pretty`.cwd(
   "fdroid",
 );
+
+if (!values.clean) process.exit();
 
 const apkcache = await Bun.file("./fdroid/tmp/apkcache.json").json();
 await Bun.write(
