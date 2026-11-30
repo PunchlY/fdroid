@@ -3,12 +3,12 @@ import Type from "typebox";
 import { StaticDecode } from "typebox";
 import Value from "typebox/value";
 import Schema from "typebox/schema";
-import PQueue from "p-queue";
 import { Octokit } from "octokit";
-import { DownloadEngineNodejs, downloadFile, downloadSequence } from "ipull";
+import { downloadFile, downloadSequence } from "ipull";
 import { basename } from "node:path";
 import { link, rm } from "node:fs/promises";
 import { parseArgs } from "node:util";
+import { createHeaders } from "./lib";
 
 const Schemas = Type.Module({
   regexp: Type.Decode(
@@ -53,6 +53,7 @@ const Schemas = Type.Module({
     type: Type.Literal("http"),
     url: Type.String({ format: "uri" }),
     ids: Type.Array(Type.String(), { default: [] }),
+    headers: Type.Optional(Type.Record(Type.String(), Type.String())),
   }),
 
   config: Type.Union([Type.Ref("github"), Type.Ref("http")]),
@@ -65,13 +66,13 @@ namespace Pattern {
 const values = Schema.Parse(
   Type.Object({
     config: Type.String(),
-    clean: Type.Boolean({ default: true }),
+    clean: Type.Boolean(),
   }),
   parseArgs({
     args: process.argv.slice(2),
     options: {
       config: { type: "string" },
-      clean: { type: "boolean" },
+      clean: { type: "boolean", default: true },
     },
     allowNegative: true,
   }).values,
@@ -81,11 +82,13 @@ const octokit = new Octokit({
   auth: process.env.GITHUB_TOKEN,
 });
 
-const queue = new PQueue();
-
 async function mkMetadata(metadata: StaticDecode<typeof Schemas.meta>) {
   const github = Pattern.github.exec(metadata.source)?.pathname.groups as
-    { owner: string; repo: string } | undefined;
+    | {
+        owner: string;
+        repo: string;
+      }
+    | undefined;
   if (github) {
     const { data: repoData } = await octokit.rest.repos.get(github);
     const { data: ownerData } = await octokit.rest.users.getById({
@@ -107,11 +110,6 @@ async function mkMetadata(metadata: StaticDecode<typeof Schemas.meta>) {
   }
   return metadata;
 }
-
-const packages = new Map<
-  DownloadEngineNodejs,
-  Awaited<ReturnType<typeof mkMetadata>> & { url: string }
->();
 
 function subst(input: string, args: Record<string, string>) {
   const names = Object.keys(args)
@@ -135,14 +133,14 @@ function callFilter(
   );
 }
 
-for await (const path of new Bun.Glob("*.{json,toml,yaml,js,ts}").scan({
-  cwd: values.config,
-  absolute: true,
-})) {
-  const config = Value.Decode(Schemas.config, await import(path));
-  switch (config.type) {
-    case "github":
-      queue.add(async () => {
+async function* parseConfigs() {
+  for await (const path of new Bun.Glob("*.{json,toml,yaml,js,ts}").scan({
+    cwd: values.config,
+    absolute: true,
+  })) {
+    const config = Value.Decode(Schemas.config, await import(path));
+    switch (config.type) {
+      case "github": {
         const { owner, repo, tag, preRelease, filter } = config;
         const { data } = tag
           ? await octokit.rest.repos.getReleaseByTag({
@@ -187,66 +185,71 @@ for await (const path of new Bun.Glob("*.{json,toml,yaml,js,ts}").scan({
           ) {
             continue;
           }
-          const url = asset.browser_download_url;
-          packages.set(
-            await downloadFile({
-              url,
-              fileName: [
-                "gh",
-                owner,
-                repo,
-                release.tag_name,
-                asset.id,
-                asset.name,
-              ].join("_"),
-              directory: ".cache",
-              skipExisting: true,
-            }),
-            { ...metadata, url },
-          );
+          yield {
+            ...metadata,
+            url: asset.url,
+            headers: { accept: "application/octet-stream" },
+            fileName: [
+              "gh",
+              owner,
+              repo,
+              release.tag_name,
+              asset.id,
+              asset.name,
+            ].join("_"),
+          };
         }
-      });
-      break;
-    case "http":
-      queue.add(async () => {
-        const { url, ids = [] } = config;
+        break;
+      }
+      case "http":
+        const { url, ids = [], headers } = config;
         const fileName = basename(
           Bun.fileURLToPath(new URL(new URL(url).pathname, "file:")),
         );
-        packages.set(
-          await downloadFile({
-            url,
-            fileName: [
-              "http",
-              Bun.randomUUIDv5(url, "url").replaceAll("-", ""),
-              ...ids,
-              fileName,
-            ].join("_"),
-            directory: ".cache",
-            skipExisting: true,
-          }),
-          { ...(await mkMetadata(config)), url },
-        );
-      });
-      break;
+        yield {
+          ...(await mkMetadata(config)),
+          url,
+          headers,
+          fileName: [
+            "http",
+            Bun.randomUUIDv5(url, "url").replaceAll("-", ""),
+            ...ids,
+            fileName,
+          ].join("_"),
+        };
+        break;
+    }
   }
 }
 
-queue.start();
-await queue.onIdle();
+const configs = await Array.fromAsync(parseConfigs());
 
-const downloader = await downloadSequence(
-  {
-    cliProgress: true,
-  },
-  ...packages.keys(),
-);
+await (
+  await downloadSequence(
+    {
+      cliProgress: true,
+    },
+    ...(await Array.fromAsync(
+      configs.map(({ url, headers, fileName }) =>
+        downloadFile({
+          url,
+          headers: createHeaders(url, headers),
+          fileName,
+          directory: ".cache",
+          skipExisting: true,
+        }),
+      ),
+    )),
+  )
+).download();
 
-await downloader.download();
+const packages = new Set<{
+  name: string;
+  url: string;
+  headers?: Record<string, string>;
+}>();
 
-const redirects = Bun.file("./fdroid/_redirects").writer();
-
-for await (const [pkg, meta] of packages) {
+for (const { fileName, url, headers, ...meta } of configs) {
   const [info]: [
     {
       package: string;
@@ -256,18 +259,22 @@ for await (const [pkg, meta] of packages) {
       AppIcon: string;
     },
   ] =
-    await Bun.$`APKEditor info -t json -i ${pkg.finalFileAbsolutePath} -package -app-name -app-icon -version-code -version-name`.json();
+    await Bun.$`APKEditor info -t json -i .cache/${fileName} -package -app-name -app-icon -version-code -version-name`.json();
 
   const hasher = new Bun.CryptoHasher("sha256");
-  for await (const chunk of Bun.file(pkg.finalFileAbsolutePath).stream()) {
+  for await (const chunk of Bun.file(`.cache/${fileName}`).stream()) {
     hasher.update(chunk);
   }
   const hash = hasher.digest("hex").slice(0, 8);
-  const packageFile = `${info.package}.${info.VersionCode}.${hash}.apk`;
+  const name = `${info.package}.${info.VersionCode}.${hash}.apk`;
 
-  await link(pkg.finalFileAbsolutePath, `./fdroid/repo/${packageFile}`);
+  await link(`.cache/${fileName}`, `./fdroid/repo/${name}`);
 
-  await redirects.write(`/repo/${packageFile} ${meta.url}\n`);
+  packages.add({
+    name,
+    url,
+    headers,
+  });
 
   await Bun.file(`fdroid/metadata/${info.package}.yml`).write(
     Bun.YAML.stringify(
@@ -294,7 +301,7 @@ for await (const [pkg, meta] of packages) {
   }
 }
 
-await redirects.end();
+await Bun.write("fdroid/packages.json", JSON.stringify(Array.from(packages)));
 
 await Bun.$`fdroid update --use-date-from-apk --delete-unknown --pretty`.cwd(
   "fdroid",
@@ -320,16 +327,11 @@ await Bun.write(
   ),
 );
 
-const packagesFile = new Set(
-  packages.keys().map(({ finalFileAbsolutePath }) => finalFileAbsolutePath),
-);
+const packagesFile = new Set(configs.map(({ fileName }) => fileName));
 for await (const name of new Bun.Glob("**/*").scan({
   cwd: ".cache",
-  absolute: true,
   onlyFiles: true,
 })) {
-  if (packagesFile.has(name)) {
-    continue;
-  }
+  if (packagesFile.has(name)) continue;
   await rm(name);
 }

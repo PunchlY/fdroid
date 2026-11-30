@@ -10,9 +10,7 @@ const release = Value.Parse(
     changelog: Type.String(),
     update_time: Type.String(),
   }),
-  await (
-    await fetch("https://twilight-homepage.pages.dev/data.json")
-  ).json(),
+  await (await fetch("https://twilight-homepage.pages.dev/data.json")).json(),
 );
 
 export const url = release.download_url;

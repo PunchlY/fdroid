@@ -1,8 +1,12 @@
 node_modules
 
-/fdroid
+/fdroid/*
+!/fdroid/.assetsignore
 
 .env
+.env.production
 
 /.cache
 /config.local
+
+.wrangler

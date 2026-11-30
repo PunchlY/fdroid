@@ -17,6 +17,9 @@ jobs:
   apps:
     name: "Generate repo from apps listing"
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: nix develop --command bash -e {0}
 
     steps:
       - uses: actions/checkout@v5
@@ -40,20 +43,17 @@ jobs:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('**/bun.lock') }}
 
-      - name: Restore .cache
+      - name: Restore cache
         uses: actions/cache@v6
         with:
-          path: .cache
+          path: |
+            .cache
+            fdroid/repo/**/*
+            !fdroid/*.apk
+            fdroid/tmp/apkcache.json
           key: cache-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             cache-
-
-      - name: Setup Git configurations
-        run: |
-          git config --global credential.helper store
-          echo "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com" > ~/.git-credentials
-          git config --global user.name github-actions[bot]
-          git config --global user.email 'github-actions[bot]@users.noreply.github.com'
 
       - name: Save packages from gc
         if: success()
@@ -61,35 +61,20 @@ jobs:
 
       - name: Build
         run: |
-          git fetch origin repo || true
-
-          if git show-ref --verify --quiet refs/remotes/origin/repo; then
-            git clone --depth 1 --branch repo "$(git remote get-url origin)" fdroid
-          else
-            mkdir fdroid
-          fi
-
           echo "${{ secrets.KEYSTORE_P12 }}" | base64 -d > fdroid/keystore.p12
           echo "${{ secrets.CONFIG_YML }}" | base64 -d > fdroid/config.yml
 
           chmod 0600 fdroid/keystore.p12 fdroid/config.yml
 
-          nix develop . --command just
+          just
 
       - name: Publish
-        run: |
-          rm -rf fdroid/.git
+        run: wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-          git -C fdroid init
-
-          git -C fdroid add -A repo tmp/apkcache.json _redirects ':(exclude)repo/*.apk'
-          git -C fdroid commit -m "update: $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
-
-          git -C fdroid branch -M repo
-          git -C fdroid remote add origin "$(git remote get-url origin)"
-          git -C fdroid push --force origin HEAD:repo
-
-      - name: Cleanup .cache cache
+      - name: Cleanup cache
         if: success()
         run: |
           set +e
