@@ -1,7 +1,7 @@
 import { Elysia } from "elysia";
 import { CloudflareAdapter } from "elysia/adapter/cloudflare-worker";
 import packages from "./fdroid/packages.json";
-import { createHeaders } from "./lib";
+import { createHeaders, mkHeaders } from "./lib";
 
 export default new Elysia({
   adapter: CloudflareAdapter,
@@ -15,11 +15,11 @@ export default new Elysia({
           encodeResponseBody: "manual",
         });
         return new Response(res.body, {
-          headers: {
+          headers: mkHeaders({
             "content-type": "application/vnd.android.package-archive",
-            "content-length": res.headers.get("content-length")!,
+            "content-length": res.headers.get("content-length"),
             "cache-control": "public, max-age=86400",
-          },
+          }),
         });
       });
     }
