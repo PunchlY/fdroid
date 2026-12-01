@@ -2,7 +2,7 @@
 import Type from "typebox";
 import { StaticDecode } from "typebox";
 import Value from "typebox/value";
-import Schema from "typebox/schema";
+import Schema, { Meta } from "typebox/schema";
 import { Octokit } from "octokit";
 import { downloadFile, downloadSequence } from "ipull";
 import { basename } from "node:path";
@@ -222,29 +222,27 @@ async function* parseConfigs() {
   }
 }
 
-const configs = await Array.fromAsync(parseConfigs());
-
-const downloadList = [];
-
-for (const config of configs) {
-  const { url, headers, fileName } = config;
-  const file = await downloadFile({
-    url,
-    headers: createHeaders(url, headers),
-    fileName,
-    directory: ".cache",
-    skipExisting: true,
-  });
-  config.fileName = file.file.localFileName;
-  downloadList.push(file);
-}
+const configs = await Array.fromAsync(
+  (async function* () {
+    for await (const { url, headers, fileName, ...meta } of parseConfigs()) {
+      const file = await downloadFile({
+        url,
+        headers: createHeaders(url, headers),
+        fileName,
+        directory: ".cache",
+        skipExisting: true,
+      });
+      yield { file, url, headers, meta };
+    }
+  })(),
+);
 
 await (
   await downloadSequence(
     {
       cliProgress: true,
     },
-    ...downloadList,
+    ...configs.map(({ file }) => file),
   )
 ).download();
 
@@ -254,7 +252,7 @@ const packages = new Set<{
   headers?: Record<string, string>;
 }>();
 
-for (const { fileName, url, headers, ...meta } of configs) {
+for (const { file, url, headers, meta } of configs) {
   const [info]: [
     {
       package: string;
@@ -264,16 +262,16 @@ for (const { fileName, url, headers, ...meta } of configs) {
       AppIcon: string;
     },
   ] =
-    await Bun.$`APKEditor info -t json -i .cache/${fileName} -package -app-name -app-icon -version-code -version-name`.json();
+    await Bun.$`APKEditor info -t json -i ${file.fileAbsolutePath} -package -app-name -app-icon -version-code -version-name`.json();
 
   const hasher = new Bun.CryptoHasher("sha256");
-  for await (const chunk of Bun.file(`.cache/${fileName}`).stream()) {
+  for await (const chunk of Bun.file(file.fileAbsolutePath).stream()) {
     hasher.update(chunk);
   }
   const hash = hasher.digest("hex").slice(0, 8);
   const name = `${info.package}.${info.VersionCode}.${hash}.apk`;
 
-  await link(`.cache/${fileName}`, `./fdroid/repo/${name}`);
+  await link(file.fileAbsolutePath, `./fdroid/repo/${name}`);
 
   packages.add({
     name,
@@ -332,11 +330,12 @@ await Bun.write(
   ),
 );
 
-const packagesFile = new Set(configs.map(({ fileName }) => fileName));
-for await (const name of new Bun.Glob("**/*").scan({
+const packagesFile = new Set(configs.map(({ file }) => file.fileAbsolutePath));
+for await (const path of new Bun.Glob("**/*").scan({
   cwd: ".cache",
   onlyFiles: true,
+  absolute: true,
 })) {
-  if (packagesFile.has(name)) continue;
-  await rm(name);
+  if (packagesFile.has(path)) continue;
+  await rm(path);
 }
