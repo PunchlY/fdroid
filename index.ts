@@ -318,7 +318,7 @@ for (const [, metadatas] of packages) {
     ),
   );
   for (const meta of metadatas) {
-    await link(meta.file.fileAbsolutePath, `./fdroid/repo/${meta.rename}.apk`);
+    await link(meta.file.fileAbsolutePath, `./fdroid/repo/${meta.rename}`);
 
     if (!meta.changelog) continue;
     await Bun.file(
