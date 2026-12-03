@@ -1,3 +1,4 @@
 type: github
 owner: mytv-android
 repo: myEarthquakeAlert
+filter: app-release.apk
