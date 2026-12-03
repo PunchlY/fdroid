@@ -1,0 +1,22 @@
+repo_name: PunchlY's F-Droid
+repo_url: https://fdroid.punchly.eu.org/repo
+keystore: keystore.p12
+keystorepass: ENC[AES256_GCM,data:yLCOxQ==,iv:C7ozoFowR3F78VEct1Q/R1A4WM89yqlxzLmvfnpk7HQ=,tag:v7552iYtYgUaJvw/rr5oGA==,type:str]
+keypass: ENC[AES256_GCM,data:VMEKWg==,iv:85nXucuHzmv6kaeSpAgF1TCpwkhB1r5lSnaGu5lEb6Y=,tag:T8F4yJEL9teHqqVkoChY3g==,type:str]
+repo_keyalias: fdroid
+allow_multiple_signatures: true
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSB2TUJLMmcycXdaY05uWUx2
+            Zm56cU1WZkN6ZkFaRjdYdjlwQ0NYamw3bEY4CnhYdllIWloxY1J2WkJ6NytISmE0
+            cDJJOVJkWFJsVTZYT09kMWxVK2pNeWMKLS0tIDl1ZWNKdmthbVhsMjh6RHdNUWpP
+            NVBTQzFYbU9jZlJ3Ti9KRXcwVGdXNDAKz7kbq8LZhXSA3XKflAlTdOf2JRa0LmYb
+            ZEm8g7hpVDfy3s5FmOGul7CaW8BklsHm7BXd8PQ0tlvN7onaAg39zw==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1m5yvwawhmead3a48df4m3q2wp23upt2lgdam3f9jfxa9yfrcnups768uld
+    encrypted_regex: ^(keystorepass|keypass)$
+    lastmodified: "2026-12-03T13:32:30Z"
+    mac: ENC[AES256_GCM,data:EuKjVkLJqj1oPQWGWcsCBwJ22YQnbiVf94YrfnGnolX+Hm9Z3RYo0Q3XRf5hCgTbCm37LZRZkf751IPpO01lFT8ZSogHhOfZ+c3d0foFHElkAQ4cjFoCkI+8ZtpfR/H6Ya7CVdp79dPQzzy1ZuRABVUJVmsQb0Symc2cTMMrheM=,iv:T2JD7zjIaoPBI4qpckreJ9RM3d/8fKPO4RrO6y49azo=,tag:w5zMwPfnHYbGdO8KCE1kZg==,type:str]
+    version: 3.13.3

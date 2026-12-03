@@ -81,6 +81,7 @@
               just
               apkeditor
               wrangler
+              sops
               ;
           };
         };

@@ -1,0 +1,7 @@
+keys:
+  - &gh age1m5yvwawhmead3a48df4m3q2wp23upt2lgdam3f9jfxa9yfrcnups768uld
+creation_rules:
+  - path_regex: config\.ya?ml$
+    age: *gh
+    encrypted_regex: "^(keystorepass|keypass)$"
+  - age: *gh
