@@ -2,7 +2,7 @@
 import Type from "typebox";
 import { StaticDecode } from "typebox";
 import Value from "typebox/value";
-import Schema, { Meta } from "typebox/schema";
+import Schema from "typebox/schema";
 import { Octokit } from "octokit";
 import { downloadFile, downloadSequence } from "ipull";
 import { basename } from "node:path";
@@ -246,43 +246,63 @@ await (
   )
 ).download();
 
-const packages = new Set<{
-  name: string;
-  url: string;
-  headers?: Record<string, string>;
-}>();
+const packages = Map.groupBy(
+  await Array.fromAsync(
+    (async function* () {
+      for (const { file, url, headers, meta } of configs) {
+        const info: {
+          package: string;
+          VersionCode: number;
+          AppName: string;
+          Files: string[];
+        } = Object.assign(
+          ...((await Bun.$`APKEditor info -t json -i ${file.fileAbsolutePath} -package -app-name -version-code -list-files`.json()) as [
+            any,
+            any[],
+          ]),
+        );
 
-for (const { file, url, headers, meta } of configs) {
-  const [info]: [
-    {
-      package: string;
-      VersionCode: number;
-      VersionName: string;
-      AppName: string;
-      AppIcon: string;
-    },
-  ] =
-    await Bun.$`APKEditor info -t json -i ${file.fileAbsolutePath} -package -app-name -app-icon -version-code -version-name`.json();
+        const libs = new Set(
+          info.Files.filter((file) => file.startsWith("lib/")).map(
+            (file) => file.split("/", 2)[1]!,
+          ),
+        );
+        const abi = [...libs].sort();
 
-  const hasher = new Bun.CryptoHasher("sha256");
-  for await (const chunk of Bun.file(file.fileAbsolutePath).stream()) {
-    hasher.update(chunk);
+        yield {
+          ...meta,
+          file,
+          appName: info.AppName,
+          package: info.package,
+          versionCode: info.VersionCode,
+          abi,
+          url,
+          headers,
+          rename: "",
+        };
+      }
+    })(),
+  ),
+  (info) => info.package,
+);
+
+for (const [, metadatas] of packages) {
+  const meta = metadatas[0]!;
+  if (metadatas.length == 1 && meta.abi.length !== 1) {
+    meta.rename = `${meta.package}.${meta.versionCode}.apk`;
+  } else {
+    for (const meta of metadatas) {
+      meta.rename = `${meta.package}.${meta.abi.join("_")}.${meta.versionCode}.apk`;
+    }
   }
-  const hash = hasher.digest("hex").slice(0, 8);
-  const name = `${info.package}.${info.VersionCode}.${hash}.apk`;
+}
 
-  await link(file.fileAbsolutePath, `./fdroid/repo/${name}`);
-
-  packages.add({
-    name,
-    url,
-    headers,
-  });
-
-  await Bun.file(`fdroid/metadata/${info.package}.yml`).write(
+for (const [, metadatas] of packages) {
+  const meta = metadatas[0]!;
+  await Bun.file(`fdroid/metadata/${meta.package}.yml`).write(
     Bun.YAML.stringify(
       {
-        Name: info.AppName,
+        Name: meta.appName,
         AuthorName: meta.author,
         AuthorEmail: meta.email,
         License: meta.license,
@@ -297,14 +317,33 @@ for (const { file, url, headers, meta } of configs) {
       2,
     ),
   );
-  if (meta.changelog) {
+  for (const meta of metadatas) {
+    await link(meta.file.fileAbsolutePath, `./fdroid/repo/${meta.rename}.apk`);
+
+    if (!meta.changelog) continue;
     await Bun.file(
-      `fdroid/metadata/${info.package}/en-US/changelogs/${info.VersionCode}.txt`,
+      `fdroid/metadata/${meta.package}/en-US/changelogs/${meta.versionCode}.txt`,
     ).write(meta.changelog);
   }
 }
 
-await Bun.write("fdroid/packages.json", JSON.stringify(Array.from(packages)));
+await Bun.write(
+  "fdroid/packages.json",
+  JSON.stringify(
+    Object.fromEntries(
+      packages
+        .values()
+        .flatMap((metadatas) =>
+          metadatas.map(({ rename, url, headers }) => [
+            rename,
+            { url, headers },
+          ]),
+        ),
+    ),
+    null,
+    2,
+  ),
+);
 
 await Bun.$`fdroid update --use-date-from-apk --delete-unknown --pretty`.cwd(
   "fdroid",
