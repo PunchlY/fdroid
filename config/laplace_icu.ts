@@ -17,7 +17,9 @@ const release = Value.Parse(
   ).json(),
 );
 
-export const url = `https://relay.punchly.eu.org/https://backtrace.laplace.icu/app/android/${release.file}`;
+export const url = `https://backtrace.laplace.icu/app/android/${release.file}`;
+
+export const buildTimeUrl = `https://relay.punchly.eu.org/${url}`;
 
 export const summary =
   "在手机上浏览与观看存档、翻阅评论区存档，粘贴链接即可一键存档";

@@ -52,6 +52,7 @@ const Schemas = Type.Module({
   http: Type.Interface([Type.Ref("meta")], {
     type: Type.Literal("http"),
     url: Type.String({ format: "uri" }),
+    buildTimeUrl: Type.Optional(Type.String({ format: "uri" })),
     ids: Type.Array(Type.String(), { default: [] }),
     headers: Type.Optional(Type.Record(Type.String(), Type.String())),
   }),
@@ -186,8 +187,8 @@ async function* parseConfigs() {
             continue;
           }
           yield {
-            ...metadata,
             url: asset.url,
+            buildTimeUrl: asset.url,
             headers: { accept: "application/octet-stream" },
             fileName: [
               "gh",
@@ -197,18 +198,19 @@ async function* parseConfigs() {
               asset.id,
               asset.name,
             ].join("_"),
+            meta: metadata,
           };
         }
         break;
       }
       case "http":
-        const { url, ids = [], headers } = config;
+        const { url, buildTimeUrl = url, ids = [], headers } = config;
         const fileName = basename(
           Bun.fileURLToPath(new URL(new URL(url).pathname, "file:")),
         );
         yield {
-          ...(await mkMetadata(config)),
           url,
+          buildTimeUrl,
           headers,
           fileName: [
             "http",
@@ -216,6 +218,7 @@ async function* parseConfigs() {
             ...ids,
             fileName,
           ].join("_"),
+          meta: await mkMetadata(config),
         };
         break;
     }
@@ -224,9 +227,15 @@ async function* parseConfigs() {
 
 const configs = await Array.fromAsync(
   (async function* () {
-    for await (const { url, headers, fileName, ...meta } of parseConfigs()) {
+    for await (const {
+      url,
+      buildTimeUrl,
+      headers,
+      fileName,
+      meta,
+    } of parseConfigs()) {
       const file = await downloadFile({
-        url,
+        url: buildTimeUrl,
         headers: createHeaders(url, headers),
         fileName,
         directory: ".cache",
