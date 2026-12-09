@@ -1,0 +1,5 @@
+type: github
+owner: LSPosed
+repo: LSPrivilege
+tag: pre-release
+filter: LSPrivilege-release.apk
