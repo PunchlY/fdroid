@@ -158,48 +158,45 @@ async function* parseConfigs() {
                 owner,
                 repo,
               });
-        const release = Array.isArray(data)
-          ? data.find(({ draft }) => !draft)
-          : data;
 
-        if (!release) {
-          return;
-        }
+        if (!data) break;
 
-        const metadata = await mkMetadata({
-          source: `github:${owner}/${repo}`,
-          changelog: release.body || undefined,
-          ...config,
-        });
+        for (const release of Array.isArray(data) ? data : [data]) {
+          if (release.draft) continue;
+          const assets = release.assets.filter(
+            (asset) =>
+              asset.content_type ===
+                "application/vnd.android.package-archive" &&
+              (filter === undefined ||
+                callFilter(filter, asset.name, {
+                  tag_name: release.tag_name,
+                })),
+          );
+          if (!assets.length) continue;
 
-        for (const asset of release.assets) {
-          if (
-            asset.content_type !== "application/vnd.android.package-archive"
-          ) {
-            continue;
+          const metadata = await mkMetadata({
+            source: `github:${owner}/${repo}`,
+            changelog: release.body || undefined,
+            ...config,
+          });
+
+          for (const asset of assets) {
+            yield {
+              url: asset.url,
+              buildTimeUrl: asset.url,
+              headers: { accept: "application/octet-stream" },
+              fileName: [
+                "gh",
+                owner,
+                repo,
+                release.tag_name,
+                asset.id,
+                asset.name,
+              ].join("_"),
+              meta: metadata,
+            };
           }
-          if (
-            filter !== undefined &&
-            !callFilter(filter, asset.name, {
-              tag_name: release.tag_name,
-            })
-          ) {
-            continue;
-          }
-          yield {
-            url: asset.url,
-            buildTimeUrl: asset.url,
-            headers: { accept: "application/octet-stream" },
-            fileName: [
-              "gh",
-              owner,
-              repo,
-              release.tag_name,
-              asset.id,
-              asset.name,
-            ].join("_"),
-            meta: metadata,
-          };
+          break;
         }
         break;
       }

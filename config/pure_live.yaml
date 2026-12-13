@@ -1,3 +1,5 @@
 type: github
 owner: wzgrx
 repo: PureLive
+preRelease: true
+filter: /(?<!universal)-release\.apk$/
